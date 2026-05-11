@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Neon Breakout</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: Arial, sans-serif;
+    }
+    body {
+      background: radial-gradient(circle at top, #1d1d3b, #080812);
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      color: white;
+    }
+    canvas {
+      border: 2px solid rgba(255,255,255,0.2);
+      border-radius: 18px;
+      box-shadow: 0 0 40px rgba(0,255,255,0.25);
+      background: linear-gradient(to bottom, #111122, #05050a);
+    }
+    .ui {
+      position: absolute;
+      top: 20px;
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      gap: 40px;
+      font-size: 20px;
+      text-shadow: 0 0 10px cyan;
+      pointer-events: none;
+    }
+    .message {
+      position: absolute;
+      text-align: center;
+      font-size: 42px;
+      font-weight: bold;
+      text-shadow: 0 0 20px #00ffff;
+      display: none;
+      animation: glow 1s infinite alternate;
+    }
+    @keyframes glow {
+      from {
+        transform: scale(1);
+      }
+      to {
+        transform: scale(1.05);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="ui">
+    <div>🏆 SCORE: <span id="score">0</span></div>
+    <div>❤️ LIFE: <span id="life">3</span></div>
+    <div>⚡ LEVEL: <span id="level">1</span></div>
+  </div>
+  <div class="message" id="message"></div>
+  <canvas id="game" width="900" height="600"></canvas>
+  <audio id="hitSound" src="https://actions.google.com/sounds/v1/cartoon/pop.ogg"></audio>
+  <audio id="boomSound" src="https://actions.google.com/sounds/v1/explosions/explosion.ogg"></audio>
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    const scoreEl = document.getElementById('score');
+    const lifeEl = document.getElementById('life');
+    const levelEl = document.getElementById('level');
+    const messageEl = document.getElementById('message');
+
+    const hitSound = document.getElementById('hitSound');
+    const boomSound = document.getElementById('boomSound');
+
+    let score = 0;
+    let life = 3;
+    let level = 1;
+
+    const paddle = {
+      width: 140,
+      height: 16,
+      x: canvas.width / 2 - 70,
+      y: canvas.height - 50,
+      speed: 9,
+      dx: 0
+    };
+
+    const ball = {
+      x: canvas.width / 2,
+      y: canvas.height - 80,
+      radius: 10,
+      speed: 5,
+      dx: 5,
+      dy: -5
+    };
+
+    const brick = {
+      row: 5,
+      col: 10,
+      width: 75,
+      height: 24,
+      padding: 12,
+      offsetTop: 80,
+      offsetLeft: 40
+    };
+
+    let bricks = [];
+
+    function createBricks() {
+      bricks = [];
+      for (let r = 0; r < brick.row; r++) {
+        bricks[r] = [];
+        for (let c = 0; c < brick.col; c++) {
+          bricks[r][c] = {
+            x: 0,
+            y: 0,
+            status: 1,
+            color: `hsl(${Math.random() * 360}, 100%, 60%)`
+          };
+        }
+      }
+    }
+
+    createBricks();
+
+    function drawPaddle() {
+      ctx.beginPath();
+      ctx.roundRect(paddle.x, paddle.y, paddle.width, paddle.height, 12);
+      ctx.fillStyle = '#00ffff';
+      ctx.shadowBlur = 20;
+      ctx.shadowColor = '#00ffff';
+      ctx.fill();
+      ctx.closePath();
+    }
+
+    function drawBall() {
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowBlur = 20;
+      ctx.shadowColor = '#ffffff';
+      ctx.fill();
+      ctx.closePath();
+    }
+
+    function drawBricks() {
+      for (let r = 0; r < brick.row; r++) {
+        for (let c = 0; c < brick.col; c++) {
+          if (bricks[r][c].status === 1) {
+            const brickX = c * (brick.width + brick.padding) + brick.offsetLeft;
+            const brickY = r * (brick.height + brick.padding) + brick.offsetTop;
+
+            bricks[r][c].x = brickX;
+            bricks[r][c].y = brickY;
+
+            ctx.beginPath();
+            ctx.roundRect(brickX, brickY, brick.width, brick.height, 8);
+            ctx.fillStyle = bricks[r][c].color;
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = bricks[r][c].color;
+            ctx.fill();
+            ctx.closePath();
+          }
+        }
+      }
+    }
+    function movePaddle() {
+      paddle.x += paddle.dx;
+
+      if (paddle.x < 0) paddle.x = 0;
+      if (paddle.x + paddle.width > canvas.width) {
+        paddle.x = canvas.width - paddle.width;
+      }
+    }
+    function moveBall() {
+      ball.x += ball.dx;
+      ball.y += ball.dy;
+
+      if (ball.x + ball.radius > canvas.width || ball.x - ball.radius < 0) {
+        ball.dx *= -1;
+      }
+
+      if (ball.y - ball.radius < 0) {
+        ball.dy *= -1;
+      }
+
+      if (
+        ball.y + ball.radius > paddle.y &&
+        ball.x > paddle.x &&
+        ball.x < paddle.x + paddle.width
+      ) {
+        ball.dy = -ball.dy;
+
+        let hitPos = ball.x - (paddle.x + paddle.width / 2);
+        ball.dx = hitPos * 0.12;
+
+        hitSound.currentTime = 0;
+        hitSound.play();
+      }
+
+      if (ball.y + ball.radius > canvas.height) {
+        life--;
+        lifeEl.textContent = life;
+
+        if (life <= 0) {
+          gameOver();
+        } else {
+          resetBall();
+        }
+      }
+    }
+
+    function collisionDetection() {
+      let remaining = 0;
+
+      for (let r = 0; r < brick.row; r++) {
+        for (let c = 0; c < brick.col; c++) {
+          const b = bricks[r][c];
+
+          if (b.status === 1) {
+            remaining++;
+
+            if (
+              ball.x > b.x &&
+              ball.x < b.x + brick.width &&
+              ball.y > b.y &&
+              ball.y < b.y + brick.height
+            ) {
+              ball.dy *= -1;
+              b.status = 0;
+              score += 10;
+              scoreEl.textContent = score;
+
+              boomSound.currentTime = 0;
+              boomSound.play();
+
+              screenShake();
+            }
+          }
+        }
+      }
+
+      if (remaining === 0) {
+        nextLevel();
+      }
+    }
+
+    function screenShake() {
+      canvas.style.transform = `translate(${Math.random() * 8 - 4}px, ${Math.random() * 8 - 4}px)`;
+      setTimeout(() => {
+        canvas.style.transform = 'translate(0px,0px)';
+      }, 50);
+    }
+
+    function resetBall() {
+      ball.x = canvas.width / 2;
+      ball.y = canvas.height - 80;
+      ball.dx = 5;
+      ball.dy = -5;
+    }
+
+    function nextLevel() {
+      level++;
+      levelEl.textContent = level;
+
+      ball.speed += 0.5;
+      ball.dx *= 1.1;
+      ball.dy *= 1.1;
+
+      brick.row = Math.min(brick.row + 1, 8);
+
+      showMessage(`LEVEL ${level}`);
+      createBricks();
+    }
+    function gameOver() {
+      showMessage('GAME OVER');
+      cancelAnimationFrame(animationId);
+    }
+
+    function showMessage(text) {
+      messageEl.innerText = text;
+      messageEl.style.display = 'block';
+
+      setTimeout(() => {
+        messageEl.style.display = 'none';
+      }, 2000);
+    }
+    function drawBackgroundParticles() {
+      for (let i = 0; i < 40; i++) {
+        ctx.beginPath();
+        ctx.arc(
+          Math.random() * canvas.width,
+          Math.random() * canvas.height,
+          Math.random() * 2,
+          0,
+          Math.PI * 2
+        );
+        ctx.fillStyle = 'rgba(255,255,255,0.15)';
+        ctx.fill();
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawBackgroundParticles();
+      drawBricks();
+      drawBall();
+      drawPaddle();
+      movePaddle();
+      moveBall();
+      collisionDetection();
+      animationId = requestAnimationFrame(draw);
+    }
+
+    function keyDown(e) {
+      if (e.key === 'ArrowRight' || e.key === 'd') {
+        paddle.dx = paddle.speed;
+      }
+
+      if (e.key === 'ArrowLeft' || e.key === 'a') {
+        paddle.dx = -paddle.speed;
+      }
+    }
+
+    function keyUp(e) {
+      if (
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'a' ||
+        e.key === 'd'
+      ) {
+        paddle.dx = 0;
+      }
+    }
+
+    document.addEventListener('keydown', keyDown);
+    document.addEventListener('keyup', keyUp);
+
+    let animationId;
+
+    showMessage('START!');
+    draw();
+  </script>
+</body>
+</html>
